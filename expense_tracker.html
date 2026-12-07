@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expense Tracker</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--text:#1d2433;--muted:#6b7488;--line:#e3e7f0;--accent:#4f46e5;--good:#16a34a;--bad:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#10131c;--card:#1a1f2d;--text:#e8ebf3;--muted:#98a1b8;--line:#2a3143;--accent:#818cf8}}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:22px 28px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff}
+header h1{margin:0;font-size:24px}header p{margin:4px 0 0;opacity:.85;font-size:14px}
+main{max-width:1100px;margin:0 auto;padding:20px;display:grid;gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{margin:0 0 12px;font-size:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.stat small{color:var(--muted);display:block;margin-bottom:4px}.stat b{font-size:22px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+label{font-size:12px;color:var(--muted);display:grid;gap:4px}
+input,select{padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;width:100%}
+button{padding:10px 14px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button.del{background:transparent;color:var(--bad);padding:2px 8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.legend{display:grid;gap:6px;font-size:13px;margin-top:10px}
+.legend span{display:flex;align-items:center;gap:8px}.dot{width:11px;height:11px;border-radius:3px}
+.legend em{margin-left:auto;font-style:normal;color:var(--muted)}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:12px}td.n,th.n{text-align:right}
+.bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:8px}
+.bar div{height:100%;background:var(--good);transition:width .4s}
+.empty{color:var(--muted);text-align:center;padding:30px 0;font-size:14px}
+svg text{fill:var(--muted);font-size:11px}
+</style>
+</head>
+<body>
+<header><h1>Expense Tracker</h1><p>Add your expenses and see them visualised instantly. Data is saved in your browser.</p></header>
+<main>
+  <section class="card">
+    <h2>Add expense</h2>
+    <form id="form">
+      <label>Amount (₹)<input id="amount" type="number" min="1" step="0.01" required placeholder="e.g. 250"></label>
+      <label>Category<select id="category"></select></label>
+      <label>Description<input id="desc" type="text" placeholder="e.g. Lunch"></label>
+      <label>Date<input id="date" type="date" required></label>
+      <button type="submit">Add</button>
+    </form>
+    <div class="row">
+      <button class="ghost" id="sample">Load sample data</button>
+      <button class="ghost" id="csv">Export CSV</button>
+      <button class="ghost" id="clear">Clear all</button>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="card stat"><small>Total spent</small><b id="sTotal">₹0</b></div>
+    <div class="card stat"><small>Transactions</small><b id="sCount">0</b></div>
+    <div class="card stat"><small>Top category</small><b id="sTop">-</b></div>
+    <div class="card stat"><small>Average per expense</small><b id="sAvg">₹0</b></div>
+  </section>
+
+  <section class="card">
+    <h2>Monthly budget</h2>
+    <label style="max-width:220px">Budget for this month (₹)<input id="budget" type="number" min="0" placeholder="e.g. 5000"></label>
+    <div class="bar"><div id="budgetBar" style="width:0"></div></div>
+    <small id="budgetText" style="color:var(--muted)"></small>
+  </section>
+
+  <section class="charts">
+    <div class="card"><h2>Spending by category</h2><div id="donut"></div><div class="legend" id="legend"></div></div>
+    <div class="card"><h2>Monthly spending</h2><div id="bars" class="wrap"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>All expenses</h2>
+    <div class="wrap"><table>
+      <thead><tr><th>Date</th><th>Category</th><th>Description</th><th class="n">Amount</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="empty" id="empty">No expenses yet. Add one above or load sample data.</div>
+  </section>
+</main>
+
+<script>
+const COLORS = {Food:"#f59e0b",Travel:"#3b82f6",Shopping:"#ec4899",Bills:"#ef4444",Education:"#8b5cf6",Entertainment:"#14b8a6",Health:"#22c55e",Other:"#64748b"};
+const $ = id => document.getElementById(id);
+const money = n => "₹" + Number(n).toLocaleString("en-IN", {maximumFractionDigits: 2});
+const esc = s => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
+
+function read(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
+function write(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+
+let expenses = read("expenses", []);
+let budget = read("budget", 0);
+
+Object.keys(COLORS).forEach(c => $("category").add(new Option(c, c)));
+$("date").value = new Date().toISOString().slice(0, 10);
+$("budget").value = budget || "";
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  expenses.push({id: Date.now(), amount: parseFloat($("amount").value), category: $("category").value,
+                 description: $("desc").value.trim() || "-", date: $("date").value});
+  write("expenses", expenses);
+  $("amount").value = ""; $("desc").value = "";
+  render();
+});
+$("budget").addEventListener("input", () => { budget = parseFloat($("budget").value) || 0; write("budget", budget); render(); });
+$("clear").onclick = () => { if (confirm("Delete all expenses?")) { expenses = []; write("expenses", expenses); render(); } };
+$("sample").onclick = () => {
+  const s = [["2026-10-02","Food","Canteen lunch",120],["2026-10-05","Travel","Bus pass",450],["2026-10-09","Education","Python course",999],
+    ["2026-10-15","Entertainment","Movie tickets",350],["2026-11-01","Bills","Mobile recharge",299],["2026-11-03","Food","Weekend dinner",540],
+    ["2026-11-10","Shopping","Headphones",1499],["2026-11-18","Health","Pharmacy",210],["2026-11-25","Travel","Train tickets",680],
+    ["2026-12-01","Food","Groceries",760]];
+  s.forEach((x, i) => expenses.push({id: Date.now() + i, date: x[0], category: x[1], description: x[2], amount: x[3]}));
+  write("expenses", expenses); render();
+};
+$("csv").onclick = () => {
+  const lines = ["date,category,description,amount"].concat(expenses.map(e => [e.date, e.category, '"' + e.description.replace(/"/g, '""') + '"', e.amount].join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], {type: "text/csv"}));
+  a.download = "expenses.csv"; a.click();
+};
+function removeExpense(id) { expenses = expenses.filter(e => e.id !== id); write("expenses", expenses); render(); }
+
+function donut(totals, grand) {
+  if (!grand) return '<div class="empty">No data to chart yet.</div>';
+  const R = 70, C = 2 * Math.PI * R; let offset = 0;
+  const arcs = Object.entries(totals).map(([cat, amt]) => {
+    const len = amt / grand * C;
+    const s = `<circle r="${R}" cx="100" cy="100" fill="none" stroke="${COLORS[cat]}" stroke-width="28" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 100 100)"><title>${cat}: ${money(amt)}</title></circle>`;
+    offset += len; return s;
+  }).join("");
+  return `<svg viewBox="0 0 200 200" style="max-width:240px;display:block;margin:auto">${arcs}
+    <text x="100" y="96" text-anchor="middle" style="font-size:11px">Total</text>
+    <text x="100" y="116" text-anchor="middle" style="font-size:16px;font-weight:700;fill:var(--text)">${money(grand)}</text></svg>`;
+}
+
+function bars(months) {
+  const keys = Object.keys(months).sort();
+  if (!keys.length) return '<div class="empty">No data to chart yet.</div>';
+  const W = Math.max(320, keys.length * 70), H = 230, max = Math.max(...keys.map(k => months[k])), bw = 40;
+  const body = keys.map((k, i) => {
+    const h = months[k] / max * 160, x = 20 + i * 70, y = 190 - h;
+    return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="6" fill="var(--accent)"><title>${k}: ${money(months[k])}</title></rect>
+      <text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle">${money(months[k])}</text>
+      <text x="${x + bw / 2}" y="210" text-anchor="middle">${k}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${W}px">${body}</svg>`;
+}
+
+function render() {
+  const total = expenses.reduce((s, e) => s + e.amount, 0);
+  const totals = {}, months = {};
+  expenses.forEach(e => { totals[e.category] = (totals[e.category] || 0) + e.amount; months[e.date.slice(0, 7)] = (months[e.date.slice(0, 7)] || 0) + e.amount; });
+  const sorted = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+
+  $("sTotal").textContent = money(total);
+  $("sCount").textContent = expenses.length;
+  $("sTop").textContent = sorted.length ? sorted[0][0] : "-";
+  $("sAvg").textContent = money(expenses.length ? total / expenses.length : 0);
+
+  const thisMonth = new Date().toISOString().slice(0, 7), spent = months[thisMonth] || 0;
+  const pct = budget ? Math.min(100, spent / budget * 100) : 0;
+  $("budgetBar").style.width = pct + "%";
+  $("budgetBar").style.background = pct >= 100 ? "var(--bad)" : pct >= 80 ? "#f59e0b" : "var(--good)";
+  $("budgetText").textContent = budget ? `Spent ${money(spent)} of ${money(budget)} this month (${pct.toFixed(0)}%)` : "Set a budget to track this month.";
+
+  $("donut").innerHTML = donut(totals, total);
+  $("legend").innerHTML = sorted.map(([c, a]) => `<span><i class="dot" style="background:${COLORS[c]}"></i>${c}<em>${money(a)} (${(a / total * 100).toFixed(1)}%)</em></span>`).join("");
+  $("bars").innerHTML = bars(months);
+
+  $("rows").innerHTML = expenses.slice().sort((a, b) => b.date.localeCompare(a.date)).map(e =>
+    `<tr><td>${e.date}</td><td><i class="dot" style="background:${COLORS[e.category]};display:inline-block"></i> ${e.category}</td><td>${esc(e.description)}</td><td class="n">${money(e.amount)}</td><td><button class="del" onclick="removeExpense(${e.id})" title="Delete">✕</button></td></tr>`).join("");
+  $("empty").style.display = expenses.length ? "none" : "block";
+}
+render();
+</script>
+</body>
+</html>
